@@ -26,3 +26,14 @@ There exist some types of structures in module_exports structure:
 
 ![](https://freeswitch.org/confluence/download/attachments/6587388/fs_default_config.jpg?version=1&modificationDate=1418407552160&api=v2)
 The overall structure of a configuration file in Asterisk
+
+### Compile Linux kernel:
+
+Compiling kernel needs to understand few things and then just type couple of commands. This step by step howto covers compiling Linux kernel version 2.6.xx under Debian GNU Linux. However, instructions remains the same for any other distribution except for apt-get command.
+
+Step # 1 Get Latest Linux kernel code:
+
+Visit http://kernel.org/ and download the latest source code. File name would be linux-x.y.z.tar.bz2, where x.y.z is actual version number. For example file inux-2.6.25.tar.bz2 represents 2.6.25 kernel version. Use wget command to download kernel source code:
+
+`$ cd /tmp
+$ wget http://www.kernel.org/pub/linux/kernel/v2.6/linux-x.y.z.tar.bz2`
