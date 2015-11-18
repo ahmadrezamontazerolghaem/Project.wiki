@@ -25,3 +25,4 @@ There exist some types of structures in module_exports structure:
 •	Response_function: This function consists of other functions, structures and data types such as register_timer which is used in the module code.
 
 ![](https://freeswitch.org/confluence/download/attachments/6587388/fs_default_config.jpg?version=1&modificationDate=1418407552160&api=v2)
+The overall structure of a configuration file in Asterisk
