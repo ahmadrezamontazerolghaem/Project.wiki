@@ -108,4 +108,4 @@ Just issue reboot command:
 
 `# reboot`
 
-![](https://upload.wikimedia.org/wikipedia/commons/thumb/4/42/Opensource.svg/2000px-Opensource.svg.png)
+![](http://smarttemplate4.mozdev.org/brands/50/opensource.png)
