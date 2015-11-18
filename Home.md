@@ -1,5 +1,5 @@
-### Welcome to the Asterisk-with-new-Kernel wiki!
-Module in this Asterisk:
+## Welcome to the Asterisk-with-new-Kernel wiki!
+### Module in this Asterisk:
 
 Each module should have a specific structure and its functions should be defined in a standard manner.
 Each module should have a structure of module_exports type which consists of module name, module version that should be consistent with software core version, some flags which are required for using any types of functions and parameters.
