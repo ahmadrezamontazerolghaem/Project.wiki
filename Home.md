@@ -35,5 +35,5 @@ Step # 1 Get Latest Linux kernel code:
 
 Visit http://kernel.org/ and download the latest source code. File name would be linux-x.y.z.tar.bz2, where x.y.z is actual version number. For example file inux-2.6.25.tar.bz2 represents 2.6.25 kernel version. Use wget command to download kernel source code:
 
-`$ cd /tmp
-$ wget http://www.kernel.org/pub/linux/kernel/v2.6/linux-x.y.z.tar.bz2`
+`$ cd /tmp`
+`$ wget http://www.kernel.org/pub/linux/kernel/v2.6/linux-x.y.z.tar.bz2`
