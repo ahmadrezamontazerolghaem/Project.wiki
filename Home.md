@@ -107,3 +107,5 @@ Step # 8 : Reboot computer and boot into your new kernel:
 Just issue reboot command:
 
 `# reboot`
+
+![](https://upload.wikimedia.org/wikipedia/commons/thumb/4/42/Opensource.svg/2000px-Opensource.svg.png)
