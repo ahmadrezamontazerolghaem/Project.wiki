@@ -27,3 +27,5 @@ The congestion window is used separately from the receive window to prevent netw
 Data Transmission
 
 As indicated by its name, a network stack has many layers. The following Figure 1 shows the layer types.
+
+![](http://www.cubrid.org/files/attach/images/220547/523/594/operation_process_by_each_layer_of_tcp_ip.png)
