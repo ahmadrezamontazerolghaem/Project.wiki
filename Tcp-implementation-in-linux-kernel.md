@@ -309,7 +309,7 @@ Therefore, a space to save the request and the response is necessary. In most ca
 
 As following the packet transmission procedure shown in the following Figure 8, you will see how the ring is used.
 
-http://www.cubrid.org/files/attach/images/220547/523/594/driver_nic_communication_how_to_transmit_packet.png
+![](http://www.cubrid.org/files/attach/images/220547/523/594/driver_nic_communication_how_to_transmit_packet.png)
 
 Figure 8: Driver-NIC Communication: How to Transmit Packet.
 
