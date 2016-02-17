@@ -19,4 +19,4 @@ These variables determine the current version of Linux kernel and are used in di
 
 `KERNELVERSION = $(VERSION)$(if $(PATCHLEVEL),.$(PATCHLEVEL)$(if $(SUBLEVEL),.$(SUBLEVEL)))$(EXTRAVERSION)`
 
-![sss](ssss)
+
