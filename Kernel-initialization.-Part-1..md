@@ -1,0 +1,367 @@
+# Kernel initialization. Part 1.
+
+## First steps in the kernel code
+
+The previous post was a last part of the Linux kernel booting process chapter and now we are starting to dive into initialization process of the Linux kernel. After the image of the Linux kernel is decompressed and placed in a correct place in memory, it starts to work. All previous parts describe work of the Linux kernel setup code which does preparation before first bytes of the Linux kernel code will be executed. From now we are in the kernel and all parts of this chapter will be devoted to the initialzation process of the kernel before it will launch process with pid  1 . There are many things to do before the kernel will start first  init  process. Hope we will see all of the preparations before kernel will start in this big chapter. We will start from the kernel entry point, which is located in the arch/x86/kernel/head_64.S and and will move further and further. We will see first preparations like early page tables initialization, switch to a new descriptor in kernel space and many many more, before we will see the  start_kernel  function from the init/main.c will be called.
+
+In the last part of the previous chapter we stopped at the jmp instruction from the arch/x86/boot/compressed/head_64.S assembly source code file:
+
+`jmp    *%rax`
+
+At this moment the  rax  register contains address of the Linux kernel entry point which that was obtained as a result of the call of the  decompress_kernel  function from the arch/x86/boot/compressed/misc.c source code file. So, our last instruction in the kernel setup code is a jump on the kernel entry point. We already know where is defined the entry point of the linux kernel, so we are able to start to learn what does the Linux kernel does after the start.
+
+we got address of the decompressed kernel image from the  decompress_kernel  function into  rax  register and just jumped there. As we already know the entry point of the decompressed kernel image starts in the arch/x86/kernel/head_64.S assembly source code file and at the beginning of it, we can see following definitions:
+
+`  __HEAD`
+    `.code64`
+    `.globl startup_64`
+`startup_64:`
+    `...`
+    `...`
+    `...`
+
+
+We can see definition of the  startup_64  routine that is defined in the  __HEAD  section, which is just a macro which expands to the definion of executable  .head.text  section:
+
+`#define __HEAD        .section    ".head.text","ax"`
+
+We can see definition of this section in the arch/x86/kernel/vmlinux.lds.S linker script:
+
+`.text : AT(ADDR(.text) - LOAD_OFFSET) {`
+    `_text = .;`
+    `...`
+    `...`
+    `...`
+`} :text = 0x9090`
+
+
+Besides the definition of the  .text  section, we can understand default virtual and physical addresses from the linker script. Note that address of the  _text  is location counter which is defined as:
+
+`. = __START_KERNEL;`
+
+for the x86_64. The definition of the  __START_KERNEL  macro is located in the arch/x86/include/asm/page_types.h header file and represented by the sum of the base virtual address of the kernel mapping and physical start:
+
+`#define __START_KERNEL    (__START_KERNEL_map + __PHYSICAL_START)`
+
+`#define __PHYSICAL_START  ALIGN(CONFIG_PHYSICAL_START, CONFIG_PHYSICAL_ALIGN)`
+
+
+Or in other words:
+
+•Base physical address of the Linux kernel -  0x1000000 ;
+•Base virtual address of the Linux kernel -  0xffffffff81000000 .
+
+Now we know default physical and virtual addresses of the  startup_64  routine, but to know actual addresses we must to calculate it with the following code:
+
+` leaq    _text(%rip), %rbp`
+    `subq    $_text - __START_KERNEL_map, %rbp`
+
+Yes, it defined as  0x1000000 , but it may be different, for example if kASLR is enabled. So our current goal is to calculate delta between  0x1000000  and where we actually loaded. Here we just put the  rip-relative  address to the  rbp  register and then subtract  $_text - __START_KERNEL_map  from it. We know that compiled virtual address of the  _text  is  0xffffffff81000000  and the physical address of it is  0x1000000 . The  __START_KERNEL_map  macro expands to the  0xffffffff80000000  address, so at the second line of the assembly code, we will get following expression:
+
+`rbp = 0x1000000 - (0xffffffff81000000 - 0xffffffff80000000)`
+
+
+So, after the calculation, the  rbp  will contain  0  which represents difference between addresses where we actually loaded and where the code was compiled. In our case  zero  means that the Linux kernel was loaded by default address and the kASLR was disabled.
+
+
+After we got the address of the  startup_64 , we need to do a check that this address is correctly aligned. We will do it with the following code:
+
+
+`    testl    $~PMD_PAGE_MASK, %ebp`
+    `jnz    bad_address`
+
+
+Here we just compare low part of the  rbp  register with the complemeted value of the  PMD_PAGE_MASK . The  PMD_PAGE_MASK  indicates the mask for  Page middle directory  (read paging about it) and defined as:
+
+`#define PMD_PAGE_MASK           (~(PMD_PAGE_SIZE-1))`
+
+`#define PMD_PAGE_SIZE           (_AC(1, UL) << PMD_SHIFT)`
+`#define PMD_SHIFT       21`
+
+As we can easily calculate,  PMD_PAGE_SIZE  is  2  megabytes. Here we use standard formula for checking alignment and if  text  address is not aligned for  2  megabytes, we jump to  bad_address  label.
+
+After this we check address that it is not too large by the checking of highest  18  bits:
+
+`  leaq    _text(%rip), %rax`
+    `shrq    $MAX_PHYSMEM_BITS, %rax`
+    `jnz    bad_address`
+
+
+The address must not be greater than  46 -bits:
+
+
+`#define MAX_PHYSMEM_BITS       46`
+
+
+### Fix base addresses of page tables
+The first step before we start to setup identity paging is to fixup following addresses:
+
+`addq    %rbp, early_level4_pgt + (L4_START_KERNEL*8)(%rip)`
+    `addq    %rbp, level3_kernel_pgt + (510*8)(%rip)`
+    `addq    %rbp, level3_kernel_pgt + (511*8)(%rip)`
+    `addq    %rbp, level2_fixmap_pgt + (506*8)(%rip)`
+
+All of  early_level4_pgt ,  level3_kernel_pgt  and other address may be wrong if the  startup_64  is not equal to default  0x1000000  address. The  rbp  register contains the delta address so we add to the certain entries of the  early_level4_pgt , the  level3_kernel_pgt  and the  level2_fixmap_pgt . Let's try to understand what these labels mean. First of all let's look at their definition:
+
+`NEXT_PAGE(early_level4_pgt)`
+    `.fill    511,8,0`
+    `.quad    level3_kernel_pgt - __START_KERNEL_map + _PAGE_TABLE`
+
+`NEXT_PAGE(level3_kernel_pgt)`
+    `.fill    L3_START_KERNEL,8,0`
+    `.quad    level2_kernel_pgt - __START_KERNEL_map + _KERNPG_TABLE`
+    `.quad    level2_fixmap_pgt - __START_KERNEL_map + _PAGE_TABLE`
+
+`NEXT_PAGE(level2_kernel_pgt)`
+    `PMDS(0, __PAGE_KERNEL_LARGE_EXEC,`
+        `KERNEL_IMAGE_SIZE/PMD_SIZE)`
+
+`NEXT_PAGE(level2_fixmap_pgt)`
+    `.fill    506,8,0`
+    `.quad    level1_fixmap_pgt - __START_KERNEL_map + _PAGE_TABLE`
+    `.fill    5,8,0`
+
+`NEXT_PAGE(level1_fixmap_pgt)`
+    `.fill    512,8,0`
+
+Looks hard, but it is not true. First of all let's look at the  early_level4_pgt . It starts with the (4096 - 8) bytes of zeros, it means that we don't use first  511  entries. And after this we can see one  level3_kernel_pgt  entry. Note that we subtract  __START_KERNEL_map + _PAGE_TABLE  from it. As we know  __START_KERNEL_map  is a base virtual address of the kernel text, so if we subtract  __START_KERNEL_map , we will get physical address of the  level3_kernel_pgt . Now let's look at  _PAGE_TABLE , it is just page entry access rights:
+
+
+`#define _PAGE_TABLE     (_PAGE_PRESENT | _PAGE_RW | _PAGE_USER | \`
+                         `_PAGE_ACCESSED | _PAGE_DIRTY)`
+
+You can read more about it in the paging part.
+
+
+
+The  level3_kernel_pgt  - stores two entries which map kernel space. At the start of it's definition, we can see that it is filled with zeros  L3_START_KERNEL  or  510  times. Here the  L3_START_KERNEL  is the index in the page upper directory which contains  __START_KERNEL_map  address and it equals  510 . After this, we can see the definition of the two  level3_kernel_pgt  entries:  level2_kernel_pgt  and  level2_fixmap_pgt . First is simple, it is page table entry which contains pointer to the page middle directory which maps kernel space and it has:
+`#define _KERNPG_TABLE   (_PAGE_PRESENT | _PAGE_RW | _PAGE_ACCESSED | \`
+                         `_PAGE_DIRTY)`
+
+access rights. The second -  level2_fixmap_pgt  is a virtual addresses which can refer to any physical addresses even under kernel space. They represented by the one  level2_fixmap_pgt  entry and  10  megabytes hole for the vsyscalls mapping. The next  level2_kernel_pgt  calls the  PDMS  macro which creates  512  megabytes from the  __START_KERNEL_map  for kernel  .text  (after these  512  megabytes will be modules memory space).
+
+
+
+Now, after we saw definitins of these symbols, let's get back to the code which is described at the beginning of the section. Remember that the  rbp  register contains delta between the address of the  startup_64  symbol which was got during kernel linking and the actual address. So, for this moment, we just need to add add this delta to the base address of some page table entries, that they'll have correct addresses. In our case these entries are:
+
++
+`addq    %rbp, early_level4_pgt + (L4_START_KERNEL*8)(%rip)`
+    `addq    %rbp, level3_kernel_pgt + (510*8)(%rip)`
+    `addq    %rbp, level3_kernel_pgt + (511*8)(%rip)`
+    `addq    %rbp, level2_fixmap_pgt + (506*8)(%rip)`
+
+or the last entry of the  early_level4_pgt  which is the  level3_kernel_pgt , last two entries of the  level3_kerenl_pgt  which are the  level2_kernel_pgt  and the  level2_fixmap_pgt  and five hundreds seventh entry of the  level2_fixmap_pgt  which is  level1_fixmap_pgt  page directory.
+
+After all of this we will have:
+
+`early_level4_pgt[511] -> level3_kernel_pgt[0]`
+`level3_kernel_pgt[510] -> level2_kernel_pgt[0]`
+`level3_kernel_pgt[511] -> level2_fixmap_pgt[0]`
+`level2_kernel_pgt[0]   -> 512 MB kernel mapping`
+`level2_fixmap_pgt[507] -> level1_fixmap_pgt`
+
+Note that we didn't fixup base address of the  early_level4_pgt  and some of other page table directories, because we will see this during of building/filling of structures for these page tables. As we corrected base addresses of the page tables, we can start to build it.
+
+### Identity mapping setup
+
+Now we can see the set up of identity mapping of early page tables. In Identity Mapped Paging, virtual addresses are mapped to physical addresses that have the same value,  1 : 1 . Let's look at it in detail. First of all we get the  rip-relative  address of the  _text  and  _early_level4_pgt  and put they into  rdi  and  rbx  registers:
+
+` leaq    _text(%rip), %rdi`
+    `leaq    early_level4_pgt(%rip), %rbx`
+
+After this we store address of the  _text  in the  rax  and get the index of the page global directory entry which stores  _text  address, by shifting  _text  address on the  PGDIR_SHIFT :
+
+ ` movq    %rdi, %rax`
+    `shrq    $PGDIR_SHIFT, %rax`
+
+    `leaq    (4096 + _KERNPG_TABLE)(%rbx), %rdx`
+    `movq    %rdx, 0(%rbx,%rax,8)`
+    `movq    %rdx, 8(%rbx,%rax,8)`
+
+where  PGDIR_SHIFT  is  39 .  PGDIR_SHFT  indicates the mask for page global directory bits in a virtual address. There are macro for all types of page directories:
+
+`#define PGDIR_SHIFT     39`
+`#define PUD_SHIFT       30`
+`#define PMD_SHIFT       21`
+
+After this we put the address of the first  level3_kernel_pgt  in the  rdx  with the  _KERNPG_TABLE  access rights (see above) and fill the  early_level4_pgt  with the 2  level3_kernel_pgt  entries.
+
++
+
+After this we add  4096  (size of the  early_level4_pgt ) to the  rdx  (it now contains the address of the first entry of the  level3_kernel_pgt ) and put  rdi  (it now contains physical address of the  _text ) to the  rax . And after this we write addresses of the two page upper directory entries to the  level3_kernel_pgt :
+
+
+` addq    096, %rdx`
+    `movq    %rdi, %rax`
+    `shrq    $PUD_SHIFT, %rax`
+    `andl    $(PTRS_PER_PUD-1), %eax`
+    `movq    %rdx, 4096(%rbx,%rax,8)`
+    `incl    %eax`
+    `andl    $(PTRS_PER_PUD-1), %eax`
+    `movq    %rdx, 4096(%rbx,%rax,8)`
+
+In the next step we write addresses of the page middle directory entries to the  level2_kernel_pgt  and the last step is correcting of the kernel text+data virtual addresses:
+
+`    leaq    level2_kernel_pgt(%rip), %rdi`
+    `leaq    4096(%rdi), %r8`
+`1:    testq    , 0(%rdi)`
+    `jz    2f`
+    `addq    %rbp, 0(%rdi)`
+`2:    addq    , %rdi`
+    `cmp    %r8, %rdi`
+    `jne    1b`
+
+Here we put the address of the  level2_kernel_pgt  to the  rdi  and address of the page table entry to the  r8  register. Next we check the present bit in the  level2_kernel_pgt  and if it is zero we're moving to the next page by adding 8 bytes to  rdi  which contains address of the  level2_kernel_pgt . After this we compare it with  r8  (contains address of the page table entry) and go back to label  1  or move forward.
+
+In the next step we correct  phys_base  physical address with  rbp  (contains physical address of the  _text ), put physical address of the  early_level4_pgt  and jump to label  1 :
+
+` addq    %rbp, phys_base(%rip)`
+    `movq    $(early_level4_pgt - __START_KERNEL_map), %rax`
+    `jmp 1f`
+
+where  phys_base  matches the first entry of the  level2_kernel_pgt  which is  512  MB kernel mapping.
+
+### Last preparation before jump at the kernel entry point
+
+After that we jump to the label  1  we enable  PAE ,  PGE  (Paging Global Extension) and put the physical address of the  phys_base  (see above) to the  rax  register and fill  cr3  register with it:
+
+`1:`
+    `movl    $(X86_CR4_PAE | X86_CR4_PGE), %ecx`
+    `movq    %rcx, %cr4`
+
+    `addq    phys_base(%rip), %rax`
+    `movq    %rax, %cr3`
+
+In the next step we check that CPU supports NX bit with:
+
+`   movl    x80000001, %eax`
+    `cpuid`
+    `movl    %edx,%edi`
+
+
+We put  0x80000001  value to the  eax  and execute  cpuid  instruction for getting extended processor info and feature bits. The result will be in the  edx  register which we put to the  edi .
+
++
+
+Now we put  0xc0000080  or  MSR_EFER  to the  ecx  and call  rdmsr  instruction for the reading model specific register.
+
+
+`   movl    $MSR_EFER, %ecx`
+    `rdmsr`
+
+The result will be in the  edx:eax . General view of the  EFER  is following:
+
+
+`63                                                                              32`
+ `--------------------------------------------------------------------------------`
+`|                                                                               |`
+`|                                Reserved MBZ                                   |`
+`|                                                                               |`
+ `--------------------------------------------------------------------------------`
+`31                            16  15      14      13   12  11   10  9  8 7  1   0`
+ `--------------------------------------------------------------------------------`
+`|                              | T |       |       |    |   |   |   |   |   |   |`
+`| Reserved MBZ                 | C | FFXSR | LMSLE |SVME|NXE|LMA|MBZ|LME|RAZ|SCE|`
+`|                              | E |       |       |    |   |   |   |   |   |   |`
+ `--------------------------------------------------------------------------------`
+
+
+We will not see all fields in details here, but we will learn about this and other  MSRs  in a special part about it. As we read  EFER  to the  edx:eax , we check  _EFER_SCE  or zero bit which is  System Call Extensions  with  btsl  instruction and set it to one. By the setting  SCE  bit we enable  SYSCALL  and  SYSRET  instructions. In the next step we check 20th bit in the  edi , remember that this register stores result of the  cpuid  (see above). If  20  bit is set ( NX  bit) we just write  EFER_SCE  to the model specific register.
+
+
+`   btsl    $_EFER_SCE, %eax`
+    `btl        0,%edi`
+    `jnc     1f`
+    `btsl    $_EFER_NX, %eax`
+    `btsq    $_PAGE_BIT_NX,early_pmd_flags(%rip)`
+`1:    wrmsr`
+
+
+If the NX bit is supported we enable  _EFER_NX  and write it too, with the  wrmsr  instruction. After the NX bit is set, we set some bits in the  cr0  control register, namely:
+
+ X86_CR0_PE  - system is in protected mode;
+• X86_CR0_MP  - controls interaction of WAIT/FWAIT instructions with TS flag in CR0;
+• X86_CR0_ET  - on the 386, it allowed to specify whether the external math coprocessor was an 80287 or 80387;
+• X86_CR0_NE  - enable internal x87 floating point error reporting when set, else enables PC style x87 error detection;
+• X86_CR0_WP  - when set, the CPU can't write to read-only pages when privilege level is 0;
+• X86_CR0_AM  - alignment check enabled if AM set, AC flag (in EFLAGS register) set, and privilege level is 3;
+• X86_CR0_PG  - enable paging.
+
+
+by the execution following assembly code:
+
+`#define CR0_STATE    (X86_CR0_PE | X86_CR0_MP | X86_CR0_ET | \`
+             `X86_CR0_NE | X86_CR0_WP | X86_CR0_AM | \`
+             `X86_CR0_PG)`
+`movl    $CR0_STATE, %eax`
+`movq    %rax, %cr0`
+
+We already know that to run any code, and even more C code from assembly, we need to setup a stack. As always, we are doing it by the setting of stack pointer to a correct place in memory and reseting flags register after this:
+
+
+`movq stack_start(%rip), %rsp`
+`pushq `
+`popfq`
+
+The most interesting thing here is the  stack_start . It defined in the same source code file and looks like:
+
+
+`GLOBAL(stack_start)`
+`.quad  init_thread_union+THREAD_SIZE-8`
+
+
+The  GLOBAL  is already familiar to us from. It defined in the arch/x86/include/asm/linkage.h header file expands to the  global  symbol definition:
+
+`#define GLOBAL(name)    \`
+         `.globl name;           \`
+         `name:`
+
+The  THREAD_SIZE  macro is defined in the arch/x86/include/asm/page_64_types.h header file and depends on value of the  KASAN_STACK_ORDER  macro:
+
+`#define THREAD_SIZE_ORDER       (2 + KASAN_STACK_ORDER)`
+`#define THREAD_SIZE  (PAGE_SIZE << THREAD_SIZE_ORDER)`
+
+
+We consider when the kasan is disabled and the  PAGE_SIZE  is  4096  bytes. So the  THREAD_SIZE  will expands to  16  killobytes and represents size of the stack of a thread. Why is  thread ? You may already know that each process may have parent processes and child processes. Actually, a parent process and child process differ in stack. A new kernel stack is allocated for a new process. In the Linux kernel this stack is represented by the union with the  thread_info  strcture.
+
+
+
+And as we can see the  init_thread_union  is represented by the  thread_union , which defined as:
+
+
+`union thread_union {`
+         `struct thread_info thread_info;`
+         `unsigned long stack[THREAD_SIZE/sizeof(long)];`
+`};`
+
+
+and  init_thread_union  looks like:
+
+`union thread_union init_thread_union __init_task_data =`
+    `{ INIT_THREAD_INFO(init_task) };`
+
+Where the  INIT_THREAD_INFO  macro takes  task_struct  structure which represents process descriptor in the Linux kernel and does some basic initialization of the given  task_struct  structure:
+
+`#define INIT_THREAD_INFO(tsk)        \`
+`{                                               \`
+    `.task        = &tsk,                         \`
+    `.flags        = 0,                            \`
+    `.cpu        = 0,                            \`
+    `.addr_limit    = KERNEL_DS,                    \`
+`}`
+
+So, the  thread_union  contains low-level information about a process and process's stack and placed in the bottom of stack:
+
+`+-----------------------+`
+`|                       |`
+`|                       |`
+`|                       |`
+`|     Kernel stack      |`
+`|                       |`
+`|                       |`
+`|                       |`
+`|-----------------------|`
+`|                       |`
+`|  struct thread_info   |`
+`|                       |`
+`+-----------------------+`
