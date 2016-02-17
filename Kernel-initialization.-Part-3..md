@@ -379,3 +379,8 @@ function from init/main.c file.
 +
 
 That's all for this part.
+
+sys/conf/Makefile.i386:
+ld -elf -Bdynamic -T /usr/src/sys/conf/ldscript.i386  -export-dynamic \
+-dynamic-linker /red/herring -o kernel -X locore.o \
+<lots of kernel .o files>
