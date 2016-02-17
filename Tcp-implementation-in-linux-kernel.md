@@ -29,7 +29,7 @@ Data Transmission
 As indicated by its name, a network stack has many layers. The following Figure 1 shows the layer types.
 
 ![](http://www.cubrid.org/files/attach/images/220547/523/594/operation_process_by_each_layer_of_tcp_ip.png)
-
+Figure 1: Operation Process by Each Layer of TCP/IP Network Stack for Data Transmission.
 There are several layers and the layers are briefly classified into three areas:
 1.User area
 2.Kernel area
@@ -56,7 +56,7 @@ There are two TCP segments as shown in Figure 2:
 2.And payload.
 
 ![](http://www.cubrid.org/files/attach/images/220547/523/594/tcp_frame_structure.png)
-
+Figure 2: TCP Frame Structure 
 The payload includes the data saved in the unacknowledged send socket buffer. The maximum length of the payload is the maximum value among the receive window, congestion window, and maximum segment size (MSS).
 
 Then, TCP checksum is computed. In this checksum computation, pseudo header information (IP addresses, segment length, and protocol number) is included. One or more packets can be transmitted according to the TCP state.
