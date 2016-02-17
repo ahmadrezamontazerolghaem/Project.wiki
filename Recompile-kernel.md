@@ -59,6 +59,4 @@ make modules_install
 make install
 Pay particular attention to unexpected error messages that might show a problem with your new kernel. Be prepared to wait; on my laptop, the make process takes more than half an hour. If get an error message, you can either go back to the menu to try and fix whatever was wrong, or just reboot with your backup kernel. If you cannot figure out what happened (quite possible: it's not always easy to relate an error to your menu choices) you can always reinstall your kernel (use YAST or Smart, as above) and start again.
 
-If there were no error messages, reboot and try your new kernel.
-
-In my case, I shaved about 10 seconds off the boot time, and also freed a couple of megabytes of RAM. The boot speedup isn't really noticeable, but the laptop now feels a bit more agile -- though that could of course be a placebo effect. Anyway, I learned a bit more about the kernel, optimized it for my own use, and gained a new tool in my search for speed.
+.
