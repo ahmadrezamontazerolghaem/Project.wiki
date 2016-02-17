@@ -338,3 +338,203 @@ The scripts/Makefile.build tries to find the  Kbuild  file by the given director
 `include $(kbuild-file)`
 
 and build targets from it. In our case  .  contains the Kbuild file that generates the  kernel/bounds.s  and the  arch/x86/kernel/asm-offsets.s . After this the  prepare  target finished to work. The  vmlinux-dirs  also depends on the second target -  scripts  that compiles following programs:  file2alias ,  mk_elfconfig ,  modpost , etc..... After scripts/host-programs compilation our  vmlinux-dirs  target can be executed. First of all let's try to understand what does  vmlinux-dirs  contain. For my case it contains paths of the following kernel directories:
+
+`init usr arch/x86 kernel mm fs ipc security crypto block`
+`drivers sound firmware arch/x86/pci arch/x86/power`
+`arch/x86/video net lib arch/x86/lib`
+
+We can find definition of the  vmlinux-dirs  in the top Makefile of the Linux kernel:
+
+`vmlinux-dirs    := $(patsubst %/,%,$(filter %/, $(init-y) $(init-m) \`
+             `$(core-y) $(core-m) $(drivers-y) $(drivers-m) \`
+             `$(net-y) $(net-m) $(libs-y) $(libs-m)))`
+
+`init-y        := init/`
+`drivers-y    := drivers/ sound/ firmware/`
+`net-y        := net/`
+`libs-y        := lib/`
+`...`
+`...`
+`...`
+
+
+Here we remove the  /  symbol from the each directory with the help of the  patsubst  and  filter  functions and put it to the  vmlinux-dirs . So we have list of directories in the  vmlinux-dirs  and the following code:
+
+`$(vmlinux-dirs): prepare scripts`
+    `$(Q)$(MAKE) $(build)=$@`
+
+
+The  $@  represents  vmlinux-dirs  here that means that it will go recursively over all directories from the  vmlinux-dirs  and its internal directories (depens on configuration) and will execute  make  in there. We can see it in the output:
+
+ ` CC      init/main.o`
+  `CHK     include/generated/compile.h`
+  `CC      init/version.o`
+  `CC      init/do_mounts.o`
+  `...`
+  `CC      arch/x86/crypto/glue_helper.o`
+  `AS      arch/x86/crypto/aes-x86_64-asm_64.o`
+  `CC      arch/x86/crypto/aes_glue.o`
+  `...`
+  `AS      arch/x86/entry/entry_64.o`
+  `AS      arch/x86/entry/thunk_64.o`
+  `CC      arch/x86/entry/syscall_64.o`
+
+Source code in each directory will be compiled and linked to the  built-in.o :
+
+`$ find . -name built-in.o`
+`./arch/x86/crypto/built-in.o`
+`./arch/x86/crypto/sha-mb/built-in.o`
+`./arch/x86/net/built-in.o`
+`./init/built-in.o`
+`./usr/built-in.o`
+`...`
+`...`
+
+Ok, all buint-in.o(s) built, now we can back to the  vmlinux  target. As you remember, the  vmlinux  target is in the top Makefile of the Linux kernel. Before the linking of the  vmlinux  it builds samples, Documentation, etc... but I will not describe it here as I wrote in the beginning of this part.
+
+`vmlinux: scripts/link-vmlinux.sh $(vmlinux-deps) FORCE`
+    `...`
+    `...`
+    `+$(call if_changed,link-vmlinux)`
+
+As you can see main purpose of it is a call of the scripts/link-vmlinux.sh script is linking of the all  built-in.o (s) to the one statically linked executable and creation of the System.map. In the end we will see following output:
+
+` LINK    vmlinux`
+  `LD      vmlinux.o`
+  `MODPOST vmlinux.o`
+  `GEN     .version`
+  `CHK     include/generated/compile.h`
+  `UPD     include/generated/compile.h`
+  `CC      init/version.o`
+  `LD      init/built-in.o`
+  `KSYM    .tmp_kallsyms1.o`
+  `KSYM    .tmp_kallsyms2.o`
+  `LD      vmlinux`
+  `SORTEX  vmlinux`
+  `SYSMAP  System.map`
+
+and  vmlinux  and  System.map  in the root of the Linux kernel source tree:
+
+
+`$ ls vmlinux System.map`
+`System.map  vmlinux`
+
+That's all,  vmlinux  is ready. The next step is creation of the bzImage.
+
+## Building bzImage
+
+The  bzImage  file is the compressed Linux kernel image. We can get it by executing  make bzImage  after  vmlinux  is built. That, or we can just execute  make  without any argument and we will get  bzImage  anyway because it is default image:
+
+`all: bzImage`
+
+in the arch/x86/kernel/Makefile. Let's look on this target, it will help us to understand how this image builds. As I already said the  bzImage  target defined in the arch/x86/kernel/Makefile and looks like this:
+
+`bzImage: vmlinux`
+    `$(Q)$(MAKE) $(build)=$(boot) $(KBUILD_IMAGE)`
+    `$(Q)mkdir -p $(objtree)/arch/$(UTS_MACHINE)/boot`
+    `$(Q)ln -fsn ../../x86/boot/bzImage $(objtree)/arch/$(UTS_MACHINE)/boot/$@`
+
+We can see here, that first of all called  make  for the boot directory, in our case it is:
+
+`boot := arch/x86/boot`
+
+The main goal now is to build the source code in the  arch/x86/boot  and  arch/x86/boot/compressed  directories, build  setup.bin  and  vmlinux.bin , and build the  bzImage  from them in the end. First target in the arch/x86/boot/Makefile is the  $(obj)/setup.elf :
+
+`$(obj)/setup.elf: $(src)/setup.ld $(SETUP_OBJS) FORCE`
+    `$(call if_changed,ld)`
+
+We already have the  setup.ld  linker script in the  arch/x86/boot  directory and the  SETUP_OBJS  variable that expands to the all source files from the  boot  directory. We can see first output:
+
+`AS      arch/x86/boot/bioscall.o`
+  `CC      arch/x86/boot/cmdline.o`
+  `AS      arch/x86/boot/copy.o`
+  `HOSTCC  arch/x86/boot/mkcpustr`
+  `CPUSTR  arch/x86/boot/cpustr.h`
+  `CC      arch/x86/boot/cpu.o`
+  `CC      arch/x86/boot/cpuflags.o`
+  `CC      arch/x86/boot/cpucheck.o`
+  `CC      arch/x86/boot/early_serial_console.o`
+  `CC      arch/x86/boot/edd.o`
+
+The next source file is arch/x86/boot/header.S, but we can't build it now because this target depends on the following two header files:
+
+`$(obj)/header.o: $(obj)/voffset.h $(obj)/zoffset.h`
+
+The first is  voffset.h  generated by the  sed  script that gets two addresses from the  vmlinux  with the  nm  util:
+
+`#define VO__end 0xffffffff82ab0000`
+`#define VO__text 0xffffffff81000000`
+
+They are the start and the end of the kernel. The second is  zoffset.h  depens on the  vmlinux  target from the arch/x86/boot/compressed/Makefile:
+
+`$(obj)/zoffset.h: $(obj)/compressed/vmlinux FORCE`
+    `$(call if_changed,zoffset)`
+
+The  $(obj)/compressed/vmlinux  target depends on the  vmlinux-objs-y  that compiles source code files from the arch/x86/boot/compressed directory and generates  vmlinux.bin ,  vmlinux.bin.bz2 , and compiles programm -  mkpiggy . We can see this in the output:
+
+`  LDS     arch/x86/boot/compressed/vmlinux.lds`
+  `AS      arch/x86/boot/compressed/head_64.o`
+  `CC      arch/x86/boot/compressed/misc.o`
+  `CC      arch/x86/boot/compressed/string.o`
+  `CC      arch/x86/boot/compressed/cmdline.o`
+  `OBJCOPY arch/x86/boot/compressed/vmlinux.bin`
+  `BZIP2   arch/x86/boot/compressed/vmlinux.bin.bz2`
+  `HOSTCC  arch/x86/boot/compressed/mkpiggy`
+
+Where  vmlinux.bin  is the  vmlinux  file with debuging information and comments stripped and the  vmlinux.bin.bz2  compressed  vmlinux.bin.all  +  u32  size of  vmlinux.bin.all . The  vmlinux.bin.all  is  vmlinux.bin + vmlinux.relocs , where  vmlinux.relocs  is the  vmlinux  that was handled by the  relocs  program (see above). As we got these files, the  piggy.S  assembly files will be generated with the  mkpiggy  program and compiled:
+
+`MKPIGGY arch/x86/boot/compressed/piggy.S`
+  `AS      arch/x86/boot/compressed/piggy.o`
+
+This assembly files will contain the computed offset from the compressed kernel. After this we can see that  zoffset  generated:
+
+`  ZOFFSET arch/x86/boot/zoffset.h`
+As the  zoffset.h  and the  voffset.h  are generated, compilation of the source code files from the arch/x86/boot can be continued:
+
+ ` AS      arch/x86/boot/header.o`
+  `CC      arch/x86/boot/main.o`
+  `CC      arch/x86/boot/mca.o`
+  `CC      arch/x86/boot/memory.o`
+  `CC      arch/x86/boot/pm.o`
+  `AS      arch/x86/boot/pmjump.o`
+  `CC      arch/x86/boot/printf.o`
+  `CC      arch/x86/boot/regs.o`
+  `CC      arch/x86/boot/string.o`
+  `CC      arch/x86/boot/tty.o`
+  `CC      arch/x86/boot/video.o`
+  `CC      arch/x86/boot/video-mode.o`
+  `CC      arch/x86/boot/video-vga.o`
+  `CC      arch/x86/boot/video-vesa.o`
+  `CC      arch/x86/boot/video-bios.o`
+
+As all source code files will be compiled, they will be linked to the  setup.elf :
+
+`  LD      arch/x86/boot/setup.elf`
+
+or:
+
+
+`ld -m elf_x86_64   -T arch/x86/boot/setup.ld arch/x86/boot/a20.o arch/x86/boot/bioscall.o arch/x86/boot/cmdline.o arch/x86/boot/copy.o arch/x86/boot/cpu.o arch/x86/boot/cpuflags.o arch/x86/boot/cpucheck.o arch/x86/boot/early_serial_console.o arch/x86/boot/edd.o arch/x86/boot/header.o arch/x86/boot/main.o arch/x86/boot/mca.o arch/x86/boot/memory.o arch/x86/boot/pm.o arch/x86/boot/pmjump.o arch/x86/boot/printf.o arch/x86/boot/regs.o arch/x86/boot/string.o arch/x86/boot/tty.o arch/x86/boot/video.o arch/x86/boot/video-mode.o arch/x86/boot/version.o arch/x86/boot/video-vga.o arch/x86/boot/video-vesa.o arch/x86/boot/video-bios.o -o arch/x86/boot/setup.elf`
+
+
+The last two things is the creation of the  setup.bin  that will contain compiled code from the  arch/x86/boot/*  directory:
+
+
+`objcopy  -O binary arch/x86/boot/setup.elf arch/x86/boot/setup.bin`
+
+and the creation of the  vmlinux.bin  from the  vmlinux :
+
+`objcopy  -O binary -R .note -R .comment -S arch/x86/boot/compressed/vmlinux arch/x86/boot/vmlinux.bin`
+
+In the end we compile host program: arch/x86/boot/tools/build.c that will create our  bzImage  from the  setup.bin  and the  vmlinux.bin :
+
+`arch/x86/boot/tools/build arch/x86/boot/setup.bin arch/x86/boot/vmlinux.bin arch/x86/boot/zoffset.h arch/x86/boot/bzImage`
+
+Actually the  bzImage  is the concatenated  setup.bin  and the  vmlinux.bin . In the end we will see the output which is familiar to all who once built the Linux kernel from source:
+
+`Setup is 16268 bytes (padded to 16384 bytes).`
+`System is 4704 kB`
+`CRC 94a88f9a`
+`Kernel: arch/x86/boot/bzImage is ready  (#5)`
+
+That's all.
