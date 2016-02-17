@@ -8,3 +8,29 @@ kernels Makefile has a target M=$DIR you can use to build single modules. Howeve
 
 `cd linux-headers-`uname -r``
  `cp -rf ../linux-headers-$Version-common/* . `
+
+Figure out what directory your wanted module resides in. For me this is drivers/net/wireless/ath5k
+
+`cd linux-headers-`uname -r``
+ `mkdir -p Path/To/Module`
+`cp -rf ../linux-source-$Version/Path/To/Module/* Path/To/Module`
+ `make -M=Path/To/Module `
+
+
+ You propably know how to go on yourself, but for completeness sake:
+ Now you have compiled the module, check it runs properly. You may have to rmmod earlier versions of the module. 
+
+`insmod Path/To/Module/Module.ko `
+
+If it works properly, its time to install it to your system:
+
+`cd /lib/modules/`uname -r``
+ `mkdir -p Path/To/Module`
+
+if there is another build of the module you just compiled, you may want to do a backup:
+
+
+`mv Path/To/Module/Module.ko Path/To/Module/Module.ko.bak `
+ `cp /usr/src/linux-headers-`uname -r`/Path/To/Module/Module.ko Path/To/Module`
+ `depmod -a `
+
