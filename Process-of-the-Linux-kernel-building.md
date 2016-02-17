@@ -53,21 +53,288 @@ If this option is passed to make, we set the KBUILD_VERBOSE variable to the valu
 
 `ifeq ($(KBUILD_SRC),)`
 
+
 `ifeq ("$(origin O)", "command line")`
   `KBUILD_OUTPUT := $(O)`
 `endif`
+
 
 `ifneq ($(KBUILD_OUTPUT),)`
 `saved-output := $(KBUILD_OUTPUT)`
 `KBUILD_OUTPUT := $(shell mkdir -p $(KBUILD_OUTPUT) && cd $(KBUILD_OUTPUT) \`
                                 `&& /bin/pwd)`
+
 `$(if $(KBUILD_OUTPUT),, \`
      `$(error failed to create output directory "$(saved-output)"))`
+
 
 `sub-make: FORCE`
     `$(Q)$(MAKE) -C $(KBUILD_OUTPUT) KBUILD_SRC=$(CURDIR) \`
     `-f $(CURDIR)/Makefile $(filter-out _all sub-make,$(MAKECMDGOALS))`
 
+
 `skip-makefile := 1`
 `endif # ifneq ($(KBUILD_OUTPUT),)`
 `endif # ifeq ($(KBUILD_SRC),)`
+We check the KBUILD_SRC that represents the top directory of the kernel source code and whether it is empty (it is empty when the makefile is executed for the first time). We then set the KBUILD_OUTPUT variable to the value passed with the O option (if this option was passed). In the next step we check this KBUILD_OUTPUT variable and if it is set, we do following things:
+
+* Store the value of KBUILD_OUTPUT in the temporary saved-output variable;
+* Try to create the given output directory;
+* Check that directory created, in other way print error message;
+* If the custom output directory was created successfully, execute make again with the new directory (see the -C option).
+
+
+The next ifeq statements check that the C or M options passed to make:
+
+`ifeq ("$(origin C)", "command line")`
+  `KBUILD_CHECKSRC = $(C)`
+
+`endif`
+`ifndef KBUILD_CHECKSRC`
+  `KBUILD_CHECKSRC = 0`
+`endif`
+
+`ifeq ("$(origin M)", "command line")`
+  `KBUILD_EXTMOD := $(M)`
+`endif`
+
+The C option tells the makefile that we need to check all c source code with a tool provided by the $CHECK environment variable, by default it is sparse. The second M option provides build for the external modules (will not see this case in this part). We also check whether the KBUILD_SRC variable is set, and if it isn't, we set the srctree variable to .:
+
+`ifeq ($(KBUILD_SRC),)`
+        `srctree := .`
+`endif`
+
+`objtree    := .`
+`src        := $(srctree)`
+`obj        := $(objtree)`
+
+`export srctree objtree VPATH`
+
+That tells Makefile that the kernel source tree will be in the current directory where make was executed. We then set objtree and other variables to this directory and export them. The next step is to get value for the SUBARCH variable that represents what the underlying architecture is:
+
+`SUBARCH := $(shell uname -m | sed -e s/i.86/x86/ -e s/x86_64/x86/ \`
+                  `-e s/sun4u/sparc64/ \`
+                  `-e s/arm.*/arm/ -e s/sa110/arm/ \`
+                  `-e s/s390x/s390/ -e s/parisc64/parisc/ \`
+                  `-e s/ppc.*/powerpc/ -e s/mips.*/mips/ \`
+                  `-e s/sh[234].*/sh/ -e s/aarch64.*/arm64/ )`
+
+As you can see, it executes the uname util that prints information about machine, operating system and architecture. As it gets the output of uname, it parses the ouput and assigns the result to the SUBARCH variable. Now that we have SUBARCH, we set the SRCARCH variable that provides the directory of the certain architecture and hfr-arch that provides the directory for the header files:
+
+`ifeq ($(ARCH),i386)`
+        `SRCARCH := x86`
+`endif`
+`ifeq ($(ARCH),x86_64)`
+        `SRCARCH := x86`
+`endif`
+
+`hdr-arch  := $(SRCARCH)`
+
+Note  ARCH  is an alias for  SUBARCH . In the next step we set the  KCONFIG_CONFIG  variable that represents path to the kernel configuration file and if it was not set before, it is set to  .config  by default:
+
+`KCONFIG_CONFIG    ?= .config`
+`export KCONFIG_CONFIG`
+
+and the shell that will be used during kernel compilation:
+
+`CONFIG_SHELL := $(shell if [ -x "$$BASH" ]; then echo $$BASH; \`
+      `else if [ -x /bin/bash ]; then echo /bin/bash; \`
+      `else echo sh; fi ; fi)`
+
+The next set of variables are related to the compilers used during Linux kernel compilation. We set the host compilers for the  c  and  c++  and the flags to be used with them:
+
+`HOSTCC       = gcc`
+`HOSTCXX      = g++`
+`HOSTCFLAGS   = -Wall -Wmissing-prototypes -Wstrict-prototypes -O2 -fomit-frame-pointer -std=gnu89`
+`HOSTCXXFLAGS = -O2`
+
+Next we get to the  CC  variable that represents compiler too, so why do we need the  HOST*  variables?  CC  is the target compiler that will be used during kernel compilation, but  HOSTCC  will be used during compilation of the set of the  host  programs (we will see it soon). After this we can see the definition of  KBUILD_MODULES  and  KBUILD_BUILTIN  variables that are used to determine what to compile (modules, kernel, or both):
+
+`KBUILD_MODULES :=`
+`KBUILD_BUILTIN := 1`
+
+`ifeq ($(MAKECMDGOALS),modules)`
+  `KBUILD_BUILTIN := $(if $(CONFIG_MODVERSIONS),1)`
+`endif`
+
+
+Here we can see definition of these variables and the value of  KBUILD_BUILTIN  variable will depend on the  CONFIG_MODVERSIONS  kernel configuration parameter if we pass only  modules  to  make . The next step is to include the  kbuild  file.
+
+`include scripts/Kbuild.include`
+
+The Kbuild or  Kernel Build System  is the special infrastructure to manage the build of the kernel and its modules. The  kbuild  files has the same syntax that makefiles do. The scripts/Kbuild.include file provides some generic definitions for the  kbuild  system. As we included this  kbuild  files we can see definition of the variables that are related to the different tools that will be used during kernel and modules compilation (like linker, compilers, utils from the binutils, etc...):
+
+`AS        = $(CROSS_COMPILE)as`
+`LD        = $(CROSS_COMPILE)ld`
+`CC        = $(CROSS_COMPILE)gcc`
+`CPP        = $(CC) -E`
+`AR        = $(CROSS_COMPILE)ar`
+`NM        = $(CROSS_COMPILE)nm`
+`STRIP        = $(CROSS_COMPILE)strip`
+`OBJCOPY        = $(CROSS_COMPILE)objcopy`
+`OBJDUMP        = $(CROSS_COMPILE)objdump`
+`AWK        = awk`
+`...`
+`...`
+`...`
+
+We then define two other variables:  USERINCLUDE  and  LINUXINCLUDE . They contain the paths of the directories with headersc z (public for users in the first case and for kernel in the second case):
+
+`USERINCLUDE    := \`
+        `-I$(srctree)/arch/$(hdr-arch)/include/uapi \`
+        `-Iarch/$(hdr-arch)/include/generated/uapi \`
+        `-I$(srctree)/include/uapi \`
+        `-Iinclude/generated/uapi \`
+        `-include $(srctree)/include/linux/kconfig.h`
+
+`LINUXINCLUDE    := \`
+        `-I$(srctree)/arch/$(hdr-arch)/include \`
+        `...`
+
+And the standard flags for the C compiler:
+
+`KBUILD_CFLAGS   := -Wall -Wundef -Wstrict-prototypes -Wno-trigraphs \`
+           `-fno-strict-aliasing -fno-common \`
+           `-Werror-implicit-function-declaration \`
+           `-Wno-format-security \`
+           `-std=gnu89`
+
+It is the not last compiler flags, they can be updated by the other makefiles (for example kbuilds from  arch/ ). After all of these, all variables will be exported to be available in the other makefiles. The following two the  RCS_FIND_IGNORE  and the  RCS_TAR_IGNORE  variables will contain files that will be ignored in the version control system:
+
+`export RCS_FIND_IGNORE := \( -name SCCS -o -name BitKeeper -o -name .svn -o    \`
+              `-name CVS -o -name .pc -o -name .hg -o -name .git \) \`
+              `-prune -o`
+`export RCS_TAR_IGNORE := --exclude SCCS --exclude BitKeeper --exclude .svn \`
+             `--exclude CVS --exclude .pc --exclude .hg --exclude .git`
+
+That's all. We have finished with the all preparations, next point is the building of  vmlinux .
+
+# Directly to the kernel build
+
+We have now finished all the preparations, and next step in the main makefile is related to the kernel build. Before this moment, nothing has been printed to the terminal by  make . But now the first steps of the compilation are started. We need to go to line 598 of the Linux kernel top makefile and we will find the  vmlinux  target there:
+
+`all: vmlinux`
+    `include arch/$(SRCARCH)/Makefile`
+
+Don't worry that we have missed many lines in Makefile that are between  export RCS_FIND_IGNORE.....  and  all: vmlinux..... . This part of the makefile is responsible for the  make *.config  targets and as I wrote in the beginning of this part we will see only building of the kernel in a general way.
+
+
+
+The  all:  target is the default when no target is given on the command line. You can see here that we include architecture specific makefile there (in our case it will be arch/x86/Makefile). From this moment we will continue from this makefile. As we can see  all  target depends on the  vmlinux  target that defined a little lower in the top makefile:
+
+
+`vmlinux: scripts/link-vmlinux.sh $(vmlinux-deps) FORCE`
+
+
+The  vmlinux  is the Linux kernel in a statically linked executable file format. The scripts/link-vmlinux.sh script links and combines different compiled subsystems into vmlinux. The second target is the  vmlinux-deps  that defined as:
+
+
+`vmlinux-deps := $(KBUILD_LDS) $(KBUILD_VMLINUX_INIT) $(KBUILD_VMLINUX_MAIN)`
+
+
+and consists from the set of the  built-in.o  from each top directory of the Linux kernel. Later, when we will go through all directories in the Linux kernel, the  Kbuild  will compile all the  $(obj-y)  files. It then calls  $(LD) -r  to merge these files into one  built-in.o  file. For this moment we have no  vmlinux-deps , so the  vmlinux  target will not be executed now. For me  vmlinux-deps  contains following files:
+
+
+`arch/x86/kernel/vmlinux.lds arch/x86/kernel/head_64.o`
+`arch/x86/kernel/head64.o    arch/x86/kernel/head.o`
+`init/built-in.o             usr/built-in.o`
+`arch/x86/built-in.o         kernel/built-in.o`
+`mm/built-in.o               fs/built-in.o`
+`ipc/built-in.o              security/built-in.o`
+`crypto/built-in.o           block/built-in.o`
+`lib/lib.a                   arch/x86/lib/lib.a`
+`lib/built-in.o              arch/x86/lib/built-in.o`
+`drivers/built-in.o          sound/built-in.o`
+`firmware/built-in.o         arch/x86/pci/built-in.o`
+`arch/x86/power/built-in.o   arch/x86/video/built-in.o`
+`net/built-in.o`
+
+
+The next target that can be executed is following:
+
+
+`$(sort $(vmlinux-deps)): $(vmlinux-dirs) ;`
+`$(vmlinux-dirs): prepare scripts`
+    `$(Q)$(MAKE) $(build)=$@`
+
+
+As we can see  vmlinux-dirs  depends on two targets:  prepare  and  scripts .  prepare  is defined in the top  Makefile  of the Linux kernel and executes three stages of preparations:
+
+
+`prepare: prepare0`
+`prepare0: archprepare FORCE`
+    `$(Q)$(MAKE) $(build)=.`
+`archprepare: archheaders archscripts prepare1 scripts_basic`
+
+`prepare1: prepare2 $(version_h) include/generated/utsrelease.h \`
+                   `include/config/auto.conf`
+    `$(cmd_crmodverdir)`
+`prepare2: prepare3 outputmakefile asm-generic`
+
+
+The first  prepare0  expands to the  archprepare  that expands to the  archheaders  and  archscripts  that defined in the  x86_64  specific Makefile. Let's look on it. The  x86_64  specific makefile starts from the definition of the variables that are related to the architecture-specific configs (defconfig, etc...). After this it defines flags for the compiling of the 16-bit code, calculating of the  BITS  variable that can be  32  for  i386  or  64  for the  x86_64  flags for the assembly source code, flags for the linker and many many more (all definitions you can find in the arch/x86/Makefile). The first target is  archheaders  in the makefile generates syscall table:
+
+archheaders:
+`    $(Q)$(MAKE) $(build)=arch/x86/entry/syscalls all`
+
+And the second target is  archscripts  in this makefile is:
+
+
+`archscripts: scripts_basic`
+    `$(Q)$(MAKE) $(build)=arch/x86/tools relocs`
+
+We can see that it depends on the  scripts_basic  target from the top Makefile. At the first we can see the  scripts_basic  target that executes make for the scripts/basic makefile:
+
+`scripts_basic:`
+    `$(Q)$(MAKE) $(build)=scripts/basic`
+
+The  scripts/basic/Makefile  contains targets for compilation of the two host programs:  fixdep  and  bin2 :
+
+`hostprogs-y    := fixdep`
+`hostprogs-$(CONFIG_BUILD_BIN2C)     += bin2c`
+`always        := $(hostprogs-y)`
+
+`$(addprefix $(obj)/,$(filter-out fixdep,$(always))): $(obj)/fixdep`
+
+First program is  fixdep  - optimizes list of dependencies generated by gcc that tells make when to remake a source code file. The second program is  bin2c , which depends on the value of the  CONFIG_BUILD_BIN2C  kernel configuration option and is a very little C program that allows to convert a binary on stdin to a C include on stdout. You can note here a strange notation:  hostprogs-y , etc... This notation is used in the all  kbuild  files and you can read more about it in the documentation. In our case  hostprogs-y  tells  kbuild  that there is one host program named  fixdep  that will be built from  fixdep.c  that is located in the same directory where the  Makefile  is. The first output after we execute  make  in our terminal will be result of this  kbuild  file:
+
+`$ make`
+  `HOSTCC  scripts/basic/fixdep`
+
+As  script_basic  target was executed, the  archscripts  target will execute  make  for the arch/x86/tools makefile with the  relocs  target:
+
+`$(Q)$(MAKE) $(build)=arch/x86/tools relocs`
+
+The  relocs_32.c  and the  relocs_64.c  will be compiled that will contain relocation information and we will see it in the  make  output:
+
+`  HOSTCC  arch/x86/tools/relocs_32.o`
+  `HOSTCC  arch/x86/tools/relocs_64.o`
+  `HOSTCC  arch/x86/tools/relocs_common.o`
+  `HOSTLD  arch/x86/tools/relocs`
+
+There is checking of the  version.h  after compiling of the  relocs.c :
+
+`$(version_h): $(srctree)/Makefile FORCE`
+    `$(call filechk,version.h)`
+    `$(Q)rm -f $(old_version_h)`
+
+We can see it in the output:
+
+`CHK     include/config/kernel.release`
+
+and the building of the  generic  assembly headers with the  asm-generic  target from the  arch/x86/include/generated/asm  that generated in the top Makefile of the Linux kernel. After the  asm-generic  target the  archprepare  will be done, so the  prepare0  target will be executed. As I wrote above:
+
+`prepare0: archprepare FORCE`
+    `$(Q)$(MAKE) $(build)=.`
+Note on the  build . It defined in the scripts/Kbuild.include and looks like this:
+
+`build := -f $(srctree)/scripts/Makefile.build obj`
+Or in our case it is current source directory -  . :
+
+`$(Q)$(MAKE) -f $(srctree)/scripts/Makefile.build obj=.`
+
+The scripts/Makefile.build tries to find the  Kbuild  file by the given directory via the  obj  parameter, include this  Kbuild  files:
+
+`include $(kbuild-file)`
+
+and build targets from it. In our case  .  contains the Kbuild file that generates the  kernel/bounds.s  and the  arch/x86/kernel/asm-offsets.s . After this the  prepare  target finished to work. The  vmlinux-dirs  also depends on the second target -  scripts  that compiles following programs:  file2alias ,  mk_elfconfig ,  modpost , etc..... After scripts/host-programs compilation our  vmlinux-dirs  target can be executed. First of all let's try to understand what does  vmlinux-dirs  contain. For my case it contains paths of the following kernel directories:
