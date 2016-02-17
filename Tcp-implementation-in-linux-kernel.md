@@ -234,3 +234,8 @@ First, this is a path used to transmit data when an application calls the write 
 When the application calls the write system call, the kernel performs the write() function of the file layer. First, the actual file structure of the file descriptor fd is fetched. And then the aio_write is called. This is the function pointer. In the file structure, you will see the file_operations structure pointer. The structure is generally called function table and includes the function pointers such as aio_read and aio_write. The actual table for the socket is socket_file_ops. The aio_write function used by the socket is sock_aio_write. The function table is used for the purpose that is similar to the Java interface. It is generally used for the kernel to perform code abstraction or refactoring.
 
 ![](http://ippbx-lab.um.ac.ir/parameters/ippbx-lab/filemanager/TCP/2.png)
+
+The sock_aio_write() function gets the socket structure from the file and then calls sendmsg. It is also the function pointer. The socket structure includes the proto_ops function table. The proto_ops implemented by the IPv4 TCP is inet_stream_ops and the sendmsg is implemented by tcp_sendmsg.
+
+
+![](http://ippbx-lab.um.ac.ir/parameters/ippbx-lab/filemanager/TCP/3.png)
