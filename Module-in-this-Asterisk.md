@@ -1,4 +1,4 @@
-## Welcome to the Asterisk-with-new-Kernel wiki!
+## Asterisk-with-new-Kernel wiki!
 ### Module in this Asterisk:
 
 Each module should have a specific structure and its functions should be defined in a standard manner.
